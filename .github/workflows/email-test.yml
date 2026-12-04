@@ -1,0 +1,63 @@
+name: 邮件通路测试
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载上次的报告
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          run-id: 47344617424
+          github-token: ${{ github.token }}
+          path: report
+
+      - name: 发送测试邮件（只诊断，不打印密码）
+        env:
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          EMAIL_RECEIVERS: ${{ secrets.EMAIL_RECEIVERS }}
+        run: |
+          python3 - <<'EOF'
+          import os, smtplib, ssl, glob
+          from email.mime.text import MIMEText
+          from email.header import Header
+          s = os.environ.get('EMAIL_SENDER', '').strip()
+          p = os.environ.get('EMAIL_PASSWORD', '')
+          r = [x.strip() for x in (os.environ.get('EMAIL_RECEIVERS') or s).split(',') if x.strip()]
+          print('发件人:', s, '| 收件人:', r)
+          print('密码长度:', len(p), '| 空格数:', p.count(' '), '| 首尾有空白/换行:', p != p.strip(),
+                '| 非字母字符数:', sum(1 for c in p if not c.isalpha()))
+          pw = p.replace(' ', '').strip()
+          print('去空格后长度:', len(pw), '（Gmail 应用专用密码应为 16）')
+          files = sorted(glob.glob('report/**/*.md', recursive=True))
+          print('找到的报告文件:', files)
+          pick = [f for f in files if 'report_' in os.path.basename(f)] or files
+          body = open(pick[0], encoding='utf-8').read() if pick else '邮件通路测试：未找到上次报告，仅测试发送。'
+          msg = MIMEText(body, 'plain', 'utf-8')
+          msg['Subject'] = Header('📈 邮件通路测试 - 上次的股票分析报告', 'utf-8')
+          msg['From'] = s
+          msg['To'] = ', '.join(r)
+          ok = False
+          for mode in ('587-STARTTLS', '465-SSL'):
+              try:
+                  if mode.startswith('587'):
+                      sv = smtplib.SMTP('smtp.gmail.com', 587, timeout=30)
+                      sv.ehlo(); sv.starttls(context=ssl.create_default_context()); sv.ehlo()
+                  else:
+                      sv = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=30, context=ssl.create_default_context())
+                  print(mode, '连接成功')
+                  sv.login(s, pw); print(mode, '登录成功')
+                  sv.sendmail(s, r, msg.as_string()); print(mode, '✅ 邮件已发送')
+                  sv.quit(); ok = True; break
+              except Exception as e:
+                  print(mode, '❌ 失败:', type(e).__name__, repr(e)[:300])
+          raise SystemExit(0 if ok else 1)
+          EOF
