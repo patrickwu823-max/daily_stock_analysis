@@ -1,0 +1,39 @@
+name: 邮件登录诊断
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 逐步测试 Gmail 登录（不打印密码）
+        env:
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        run: |
+          curl -s https://api.ipify.org && echo " <- runner 公网 IP"
+          python3 - <<'EOF'
+          import os, smtplib, ssl, base64
+          s = os.environ['EMAIL_SENDER'].strip()
+          pw = os.environ['EMAIL_PASSWORD'].replace(' ', '').strip()
+          print('用户名域名:', s.split('@')[-1], '| 用户名长度:', len(s), '| 用户名含空白:', any(c.isspace() for c in s), '| 用户名纯ASCII:', s.isascii())
+          print('密码长度:', len(pw), '| 全小写字母:', pw.isalpha() and pw.islower() and pw.isascii())
+          try:
+              sv = smtplib.SMTP('smtp.gmail.com', 587, timeout=30)
+              print('问候:', sv.ehlo())
+              sv.starttls(context=ssl.create_default_context())
+              code, feat = sv.ehlo()
+              print('TLS 后 EHLO:', code, [l for l in feat.decode().splitlines() if 'AUTH' in l])
+              steps = [('AUTH LOGIN', 'AUTH LOGIN'),
+                       ('发送用户名', base64.b64encode(s.encode()).decode()),
+                       ('发送密码', base64.b64encode(pw.encode()).decode())]
+              for label, cmd in steps:
+                  sv.putcmd(cmd)
+                  code, msg = sv.getreply()
+                  print(label, '-> 回复', code, msg.decode(errors='replace')[:300])
+                  if code >= 400:
+                      break
+          except Exception as e:
+              print('❌ 异常:', type(e).__name__, repr(e)[:300])
+          EOF
