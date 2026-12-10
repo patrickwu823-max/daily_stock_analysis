@@ -1,10 +1,12 @@
 name: 每日股票分析
 
 on:
-  # 定时触发 - 每天北京时间 18:00 (UTC 10:00)
+  # 定时触发 - 悉尼时间（Australia/Sydney，自动处理夏令时）
   schedule:
-    - cron: '30 21 * * 0-4'    # 悉尼 08:30（夏令时 AEDT = UTC+11），周一至周五
-    - cron: '30 9 * * 1-5'     # 悉尼 20:30（夏令时 AEDT = UTC+11），周一至周五
+    - cron: '30 8 * * 1-5'
+      timezone: 'Australia/Sydney'   # 悉尼 08:30，周一至周五
+    - cron: '30 20 * * 1-5'
+      timezone: 'Australia/Sydney'   # 悉尼 20:30，周一至周五
   
   # 手动触发
   workflow_dispatch:
